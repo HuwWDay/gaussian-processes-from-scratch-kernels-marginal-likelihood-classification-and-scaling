@@ -315,3 +315,38 @@ def nadaraya_watson(X, y, Xs, bandwidth):
     # Return weighted average of training targets, shape (N*,)
     return weights @ y
 
+# Step 13 - bayes_linreg_predict
+def bayes_linreg_predict(Phi, y, Phi_star, Sigma_w, noise_var):
+    """
+    Computes the weight-space posterior predictive mean and variance for Bayesian linear regression.
+    Operates strictly in D x D feature space using Cholesky decomposition.
+    
+    Returns:
+        mean: posterior predictive mean of f*, shape (N*,)
+        var:  posterior predictive variance of f*, shape (N*,)
+    """
+    Phi = as_2d(Phi)
+    Phi_star = as_2d(Phi_star)
+    y = np.asarray(y, dtype=float).ravel()
+    Sigma_w = np.asarray(Sigma_w, dtype=float)
+    D = Sigma_w.shape[0]
+
+    # Compute Sigma_w^{-1} via Cholesky of Sigma_w
+    L_w = np.linalg.cholesky(Sigma_w)
+    Sigma_w_inv = cho_solve((L_w, True), np.eye(D))
+
+    # Precision matrix A = (1 / noise_var) * (Phi^T Phi) + Sigma_w^{-1}  (D x D)
+    A = (Phi.T @ Phi) / noise_var + Sigma_w_inv
+    L_A = np.linalg.cholesky(A)
+
+    # Posterior weight mean: w_mean = A^{-1} (Phi^T y / noise_var)
+    w_mean = cho_solve((L_A, True), (Phi.T @ y) / noise_var)
+    mean = Phi_star @ w_mean
+
+    # Posterior predictive variance: diag(Phi_star @ A^{-1} @ Phi_star^T)
+    # Using L_A L_A^T = A, let V = L_A^{-1} @ Phi_star^T (D x N*); then diag = sum(V^2, axis=0)
+    V = solve_triangular(L_A, Phi_star.T, lower=True)
+    var = np.sum(V ** 2, axis=0)
+
+    return np.ravel(mean), np.ravel(var)
+
