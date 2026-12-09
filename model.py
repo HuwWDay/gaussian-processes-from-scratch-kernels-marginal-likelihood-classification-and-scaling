@@ -244,3 +244,31 @@ def gp_predict(X, y, Xs, kernel, noise_var):
     # Ensure mu and var are 1D arrays of length N* and variance is non-negative
     return np.squeeze(mu), np.clip(np.squeeze(var), 0.0, None)
 
+# Step 10 - log_marginal_likelihood
+def log_marginal_likelihood(X, y, kernel, noise_var):
+    """
+    Computes the GP log marginal likelihood log p(y | X) using Cholesky factorization,
+    returning its three components and their sum as Python floats.
+    """
+    X, y = np.asarray(X), np.asarray(y).ravel()
+    N = y.shape[0]
+
+    # K_sigma = K(X, X) + noise_var * I
+    K_sigma = kernel(X, X) + noise_var * np.eye(N)
+    L = np.linalg.cholesky(K_sigma)
+
+    # alpha = K_sigma^{-1} y
+    alpha = cho_solve((L, True), y)
+
+    # Three components of the log marginal likelihood
+    data_fit = float(-0.5 * (y @ alpha))
+    complexity = float(-np.sum(np.log(np.diag(L))))
+    constant = float(-0.5 * N * np.log(2.0 * np.pi))
+
+    return {
+        "data_fit": data_fit,
+        "complexity": complexity,
+        "constant": constant,
+        "lml": data_fit + complexity + constant,
+    }
+
