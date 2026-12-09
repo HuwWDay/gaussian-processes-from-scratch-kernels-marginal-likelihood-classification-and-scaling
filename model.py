@@ -296,3 +296,22 @@ def predictive_scores(y, mu, var):
         "coverage95": coverage95,
     }
 
+# Step 12 - nadaraya_watson
+def nadaraya_watson(X, y, Xs, bandwidth):
+    """
+    Computes Nadaraya-Watson kernel regression predictions using a Gaussian density kernel.
+    
+    Returns:
+        1D array of predictions for test inputs Xs of shape (N*,).
+    """
+    y = np.asarray(y, dtype=float).ravel()
+
+    # Unnormalized Gaussian weights of shape (N*, N): exp(-||x* - x_n||^2 / (2 * bandwidth^2))
+    K = se_kernel(Xs, X, length_scale=bandwidth, signal_var=1.0)
+
+    # Normalize weights across training points (axis=1) for each test point
+    weights = K / np.sum(K, axis=1, keepdims=True)
+
+    # Return weighted average of training targets, shape (N*,)
+    return weights @ y
+
