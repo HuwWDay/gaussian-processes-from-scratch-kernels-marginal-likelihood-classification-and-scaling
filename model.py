@@ -272,3 +272,27 @@ def log_marginal_likelihood(X, y, kernel, noise_var):
         "lml": data_fit + complexity + constant,
     }
 
+# Step 11 - predictive_scores
+def predictive_scores(y, mu, var):
+    """
+    Scores Gaussian predictive distributions N(y_n | mu_n, var_n) against observed targets.
+    
+    Returns:
+        dict with Python floats for 'nll', 'rmse', and 'coverage95'.
+    """
+    y = np.asarray(y, dtype=float).ravel()
+    mu = np.asarray(mu, dtype=float).ravel()
+    var = np.asarray(var, dtype=float).ravel()
+
+    sq_err = (y - mu) ** 2
+
+    nll = float(np.mean(0.5 * np.log(2.0 * np.pi * var) + sq_err / (2.0 * var)))
+    rmse = float(np.sqrt(np.mean(sq_err)))
+    coverage95 = float(np.mean(np.abs(y - mu) <= 1.96 * np.sqrt(var)))
+
+    return {
+        "nll": nll,
+        "rmse": rmse,
+        "coverage95": coverage95,
+    }
+
