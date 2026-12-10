@@ -350,3 +350,32 @@ def bayes_linreg_predict(Phi, y, Phi_star, Sigma_w, noise_var):
 
     return np.ravel(mean), np.ravel(var)
 
+# Step 14 - se_kernel_and_grads
+def se_kernel_and_grads(log_params, X):
+    """
+    Computes the squared exponential (RBF) Gram matrix K and its partial derivatives
+    with respect to log_ell and log_sigma_f.
+
+    Args:
+        log_params: sequence [log_ell, log_sigma_f]
+        X: array-like of shape (N,) or (N, D)
+
+    Returns:
+        (K, [dK_dlog_ell, dK_dlog_sigma_f]): tuple of the (N, N) Gram matrix and a
+        list of two (N, N) gradient matrices.
+    """
+    log_ell, log_sigma_f = log_params
+    ell = np.exp(log_ell)
+    ell2 = ell ** 2
+    sf2 = np.exp(2.0 * log_sigma_f)
+
+    X_2d = as_2d(X)
+    sq_norms = np.sum(X_2d ** 2, axis=1, keepdims=True)
+    r2 = np.clip(sq_norms + sq_norms.T - 2.0 * (X_2d @ X_2d.T), 0.0, None)
+
+    K = sf2 * np.exp(-0.5 * r2 / ell2)
+    dK_dlog_ell = K * (r2 / ell2)
+    dK_dlog_sigma_f = 2.0 * K
+
+    return K, [dK_dlog_ell, dK_dlog_sigma_f]
+
