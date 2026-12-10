@@ -379,3 +379,50 @@ def se_kernel_and_grads(log_params, X):
 
     return K, [dK_dlog_ell, dK_dlog_sigma_f]
 
+# Step 15 - lml_and_grad
+def lml_and_grad(theta, X, y, kernel_and_grads):
+    """
+    Computes the GP log marginal likelihood and its gradient with respect to
+    log hyperparameters theta = [kernel_log_params..., log_sigma_y].
+
+    Returns:
+        (lml, grad): Python float lml and 1-D numpy array grad of shape (len(theta),).
+    """
+    theta = np.asarray(theta, dtype=float)
+    y = np.asarray(y, dtype=float).ravel()
+    N = y.shape[0]
+
+    # Kernel Gram matrix and derivatives w.r.t. kernel log parameters
+    K, dKs = kernel_and_grads(theta[:-1], X)
+
+    # Noise variance sigma_y^2 = exp(2 * log_sigma_y)
+    noise_var = np.exp(2.0 * theta[-1])
+    K_sigma = K + noise_var * np.eye(N)
+
+    # Cholesky factorization: K_sigma = L @ L.T
+    L = np.linalg.cholesky(K_sigma)
+
+    # alpha = K_sigma^{-1} y
+    alpha = cho_solve((L, True), y)
+
+    # Log marginal likelihood (eq 17.49)
+    lml = float(
+        -0.5 * (y @ alpha)
+        - np.sum(np.log(np.diag(L)))
+        - 0.5 * N * np.log(2.0 * np.pi)
+    )
+
+    # W = alpha @ alpha.T - K_sigma^{-1}
+    K_sigma_inv = cho_solve((L, True), np.eye(N))
+    W = np.outer(alpha, alpha) - K_sigma_inv
+
+    # Gradient: 0.5 * tr(W @ dK_sigma / dtheta_j) = 0.5 * sum(W * dK_j) (since W is symmetric)
+    grad = np.empty_like(theta)
+    for j, dK_j in enumerate(dKs):
+        grad[j] = 0.5 * np.sum(W * dK_j)
+
+    # Noise parameter derivative: dK_sigma / d(log_sigma_y) = 2 * sigma_y^2 * I
+    grad[-1] = 0.5 * np.trace(W) * (2.0 * noise_var)
+
+    return lml, grad
+
