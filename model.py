@@ -426,3 +426,34 @@ def lml_and_grad(theta, X, y, kernel_and_grads):
 
     return lml, grad
 
+# Step 16 - maximize_lml
+def maximize_lml(theta0, X, y, kernel_and_grads, bound=5.0, max_iter=500):
+    """
+    Maximizes the GP log marginal likelihood over log hyperparameters theta
+    using L-BFGS-B with box bounds (-bound, bound) per coordinate.
+
+    Returns:
+        (theta, lml): optimized numpy array of parameters and maximized log marginal
+        likelihood as a Python float.
+    """
+    theta0 = np.asarray(theta0, dtype=float)
+
+    def neg_lml_and_grad(theta):
+        try:
+            lml, grad = lml_and_grad(theta, X, y, kernel_and_grads)
+            return -lml, -grad
+        except np.linalg.LinAlgError:
+            return 1e10, np.zeros_like(theta)
+
+    bounds = [(-bound, bound)] * len(theta0)
+    res = minimize(
+        neg_lml_and_grad,
+        theta0,
+        method="L-BFGS-B",
+        jac=True,
+        bounds=bounds,
+        options={"maxiter": max_iter},
+    )
+
+    return res.x, float(-res.fun)
+
