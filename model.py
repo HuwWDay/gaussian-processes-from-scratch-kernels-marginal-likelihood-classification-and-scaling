@@ -457,3 +457,49 @@ def maximize_lml(theta0, X, y, kernel_and_grads, bound=5.0, max_iter=500):
 
     return res.x, float(-res.fun)
 
+# Step 17 - lml_surface
+import numpy as np
+from scipy.linalg import cho_solve, solve_triangular
+from scipy.optimize import minimize
+
+
+FIG179_X = [-4.99, -3.82, 0.44, 1.04, 1.26, 2.02, 3.21]
+FIG179_Y = [-0.28, -0.77, -0.89, -0.64, -0.47, -1.07, -1.94]
+
+
+def lml_surface(X, y, length_scales, noise_stds, signal_var=1.0):
+    """
+    Evaluates the log marginal likelihood over a grid of noise standard deviations
+    (rows) and SE length scales (columns), and finds all interior local maxima.
+
+    Returns:
+        (G, maxima): 2D numpy array G of shape (len(noise_stds), len(length_scales))
+        and a list of (i, j) tuples of Python ints in row-major order.
+    """
+    length_scales = np.asarray(length_scales, dtype=float)
+    noise_stds = np.asarray(noise_stds, dtype=float)
+
+    n_rows = len(noise_stds)
+    n_cols = len(length_scales)
+    G = np.empty((n_rows, n_cols), dtype=float)
+
+    for i, noise_std in enumerate(noise_stds):
+        noise_var = float(noise_std ** 2)
+        for j, ell in enumerate(length_scales):
+            kernel = lambda x1, x2, l=ell: se_kernel(
+                x1, x2, length_scale=l, signal_var=signal_var
+            )
+            G[i, j] = log_marginal_likelihood(X, y, kernel, noise_var)["lml"]
+
+    maxima = []
+    for i in range(1, n_rows - 1):
+        for j in range(1, n_cols - 1):
+            val = G[i, j]
+            patch = G[i - 1 : i + 2, j - 1 : j + 2]
+            # Strictly greater than all 8 neighbours (i.e., strictly greater than all
+            # other entries in the 3x3 window)
+            if np.sum(patch >= val) == 1:
+                maxima.append((int(i), int(j)))
+
+    return G, maxima
+
