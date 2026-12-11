@@ -503,3 +503,36 @@ def lml_surface(X, y, length_scales, noise_stds, signal_var=1.0):
 
     return G, maxima
 
+# Step 18 - fit_with_restarts
+def fit_with_restarts(X, y, inits, kernel_and_grads, tol=0.1):
+    """
+    Runs ML-II hyperparameter optimization from multiple starting points and groups
+    converged solutions within L_inf distance `tol` in log-parameter space.
+
+    Returns:
+        List of dicts {"theta": np.ndarray, "lml": float, "count": int},
+        sorted by descending lml.
+    """
+    optima = []
+
+    for theta0 in inits:
+        theta, lml = maximize_lml(theta0, X, y, kernel_and_grads)
+        theta = np.asarray(theta, dtype=float)
+        lml = float(lml)
+
+        matched = False
+        for opt in optima:
+            if np.max(np.abs(opt["theta"] - theta)) < tol:
+                opt["count"] += 1
+                if lml > opt["lml"]:
+                    opt["theta"] = theta
+                    opt["lml"] = lml
+                matched = True
+                break
+
+        if not matched:
+            optima.append({"theta": theta, "lml": lml, "count": 1})
+
+    optima.sort(key=lambda opt: opt["lml"], reverse=True)
+    return optima
+
