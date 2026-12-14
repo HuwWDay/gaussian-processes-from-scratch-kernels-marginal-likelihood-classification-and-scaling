@@ -536,3 +536,91 @@ def fit_with_restarts(X, y, inits, kernel_and_grads, tol=0.1):
     optima.sort(key=lambda opt: opt["lml"], reverse=True)
     return optima
 
+# Step 19 - seasonal_kernel_and_grads
+import numpy as np
+from scipy.linalg import cho_solve, solve_triangular
+from scipy.optimize import minimize
+
+
+# Given: seasonal_series(n_years, per_year, noise_std, seed) returns (t, y), t in years.
+#   y = trend 0.6 t + 0.015 t^2, plus a season (yearly and half-yearly sinusoids whose amplitude drifts with a
+#   13-year cycle), plus slow irregular sinusoids (periods 3.3 and 1.7 years), plus Gaussian noise.
+# Given: seasonal_spec(log_params) returns the kernel spec for kernel_from_spec.
+
+def seasonal_series(n_years=20, per_year=8, noise_std=0.3, seed=0):
+    rng = np.random.default_rng(seed)
+    t = np.arange(n_years * per_year) / per_year
+    trend = 0.6 * t + 0.015 * t ** 2
+    amp = 1.0 + 0.25 * np.sin(2 * np.pi * t / 13.0)
+    season = amp * (1.5 * np.sin(2 * np.pi * t) + 0.5 * np.sin(4 * np.pi * t + 0.7))
+    irregular = 0.6 * np.sin(2 * np.pi * t / 3.3 + 1.0) + 0.4 * np.sin(2 * np.pi * t / 1.7 + 2.0)
+    y = trend + season + irregular + noise_std * rng.standard_normal(len(t))
+    return t, y
+
+
+def seasonal_spec(log_params):
+    s1, l1, s2, l2, l3, p, s3, l4, tau = np.exp(np.asarray(log_params, dtype=float))
+    return ("+",
+            ("se", {"length_scale": l1, "signal_var": s1}),
+            ("*", ("se", {"length_scale": l2, "signal_var": s2}), ("periodic", {"length_scale": l3, "period": p})),
+            ("se", {"length_scale": l4, "signal_var": s3}),
+            ("linear", {"c": 0.0, "tau": tau}))
+
+
+def seasonal_kernel_and_grads(log_params, X):
+    """
+    Computes the composite 4-part seasonal Gram matrix K and its 9 partial derivative
+    matrices with respect to log_params = log([s1, l1, s2, l2, l3, p, s3, l4, tau]).
+    """
+    s1, l1, s2, l2, l3, p, s3, l4, tau = np.exp(np.asarray(log_params, dtype=float))
+    X_2d = as_2d(X)
+
+    # Pairwise squared distances and Euclidean distances
+    sq_norms = np.sum(X_2d ** 2, axis=1, keepdims=True)
+    r2 = np.clip(sq_norms + sq_norms.T - 2.0 * (X_2d @ X_2d.T), 0.0, None)
+    r = np.sqrt(r2)
+
+    # 1. Long-term trend SE component: K1 = s1 * exp(-r^2 / (2 * l1^2))
+    E1 = np.exp(-0.5 * r2 / (l1 ** 2))
+    K1 = s1 * E1
+    dK_ds1 = K1
+    dK_dl1 = K1 * (r2 / (l1 ** 2))
+
+    # 2. Locally periodic seasonal component: K2 = s2 * E2 * P
+    E2 = np.exp(-0.5 * r2 / (l2 ** 2))
+    arg = np.pi * r / p
+    sin_arg = np.sin(arg)
+    sin2_arg = sin_arg ** 2
+    P = np.exp(-2.0 * sin2_arg / (l3 ** 2))
+    K2 = s2 * E2 * P
+
+    dK_ds2 = K2
+    dK_dl2 = K2 * (r2 / (l2 ** 2))
+    dK_dl3 = K2 * (4.0 * sin2_arg / (l3 ** 2))
+    # d/d(log p) [-2 sin^2(pi r / p) / l3^2] = 4 * sin(arg) * cos(arg) * arg / l3^2
+    dK_dp = K2 * (4.0 * sin_arg * np.cos(arg) * arg / (l3 ** 2))
+
+    # 3. Medium-term irregular SE component: K3 = s3 * exp(-r^2 / (2 * l4^2))
+    E4 = np.exp(-0.5 * r2 / (l4 ** 2))
+    K3 = s3 * E4
+    dK_ds3 = K3
+    dK_dl4 = K3 * (r2 / (l4 ** 2))
+
+    # 4. Linear component: K4 = tau * (X @ X^T)
+    K4 = tau * (X_2d @ X_2d.T)
+    dK_dtau = K4
+
+    K = K1 + K2 + K3 + K4
+    dKs = [
+        dK_ds1,
+        dK_dl1,
+        dK_ds2,
+        dK_dl2,
+        dK_dl3,
+        dK_dp,
+        dK_ds3,
+        dK_dl4,
+        dK_dtau,
+    ]
+    return K, dKs
+
