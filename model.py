@@ -700,3 +700,60 @@ def forecast_comparison(t, y, split_year=15.0):
 
     return {"se": se_result, "composite": comp_result}
 
+# Step 21 - laplace_mode
+def laplace_mode(K, y, max_iter=100, tol=1e-10):
+    """
+    Finds the posterior mode of the latent function f for a GP binary classifier
+    using Newton's method (Rasmussen & Williams Algorithm 3.1) and computes the
+    Laplace approximation to the log marginal likelihood.
+
+    Returns:
+        (f, lml): posterior mode array f of shape (N,) and Python float lml.
+    """
+    K = np.asarray(K, dtype=float)
+    y = np.asarray(y, dtype=float).ravel()
+    N = K.shape[0]
+    eye_N = np.eye(N)
+
+    def log_lik(f_vec):
+        # log p(y | f) = y * log(sigma(f)) + (1 - y) * log(1 - sigma(f))
+        #              = -y * logaddexp(0, -f) - (1 - y) * logaddexp(0, f)
+        return float(np.sum(-y * np.logaddexp(0.0, -f_vec) - (1.0 - y) * np.logaddexp(0.0, f_vec)))
+
+    f = np.zeros(N, dtype=float)
+    psi_prev = -0.5 * 0.0 + log_lik(f)
+
+    for _ in range(max_iter):
+        # 1. pi = sigma(f), W = pi * (1 - pi), s = sqrt(W)
+        pi = 1.0 / (1.0 + np.exp(-f))
+        W = pi * (1.0 - pi)
+        s = np.sqrt(W)
+
+        # 2. L = cholesky(I + diag(s) K diag(s))
+        B = eye_N + (s[:, None] * K) * s[None, :]
+        L = np.linalg.cholesky(B)
+
+        # 3. b = W * f + (y - pi), a = b - s * (L^T \ (L \ (s * (K @ b))))
+        b = W * f + (y - pi)
+        v = cho_solve((L, True), s * (K @ b))
+        a = b - s * v
+
+        # 4. f = K @ a, Psi = -0.5 * a^T f + sum_n log p(y_n | f_n)
+        f = K @ a
+        psi = -0.5 * float(a @ f) + log_lik(f)
+
+        # 5. Stop when Psi changes by less than tol
+        if abs(psi - psi_prev) < tol:
+            break
+        psi_prev = psi
+
+    # Recompute L at the final f
+    pi = 1.0 / (1.0 + np.exp(-f))
+    W = pi * (1.0 - pi)
+    s = np.sqrt(W)
+    B = eye_N + (s[:, None] * K) * s[None, :]
+    L = np.linalg.cholesky(B)
+
+    lml = float(psi - np.sum(np.log(np.diag(L))))
+    return f, lml
+
