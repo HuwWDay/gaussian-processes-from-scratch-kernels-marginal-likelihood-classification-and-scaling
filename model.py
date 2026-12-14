@@ -624,3 +624,79 @@ def seasonal_kernel_and_grads(log_params, X):
     ]
     return K, dKs
 
+# Step 20 - forecast_comparison
+import numpy as np
+from scipy.linalg import cho_solve, solve_triangular
+from scipy.optimize import minimize
+
+
+def forecast_comparison(t, y, split_year=15.0):
+    """
+    Fits an SE GP and a composite seasonal GP to training data (t < split_year)
+    and evaluates both on future test data (t >= split_year).
+    """
+    t = np.asarray(t, dtype=float)
+    y = np.asarray(y, dtype=float)
+
+    train_mask = t < split_year
+    test_mask = t >= split_year
+
+    t_train = t[train_mask]
+    t_test = t[test_mask]
+
+    y_mean = float(np.mean(y[train_mask]))
+    y_train_centered = y[train_mask] - y_mean
+    y_test_centered = y[test_mask] - y_mean
+
+    # 1. SE model
+    s = float(np.std(y_train_centered))
+    theta0_se = np.log([5.0, s, 0.5])
+    theta_se, lml_se = maximize_lml(
+        theta0_se, t_train, y_train_centered, se_kernel_and_grads
+    )
+
+    ell_se = float(np.exp(theta_se[0]))
+    sf2_se = float(np.exp(2.0 * theta_se[1]))
+    noise_var_se = float(np.exp(2.0 * theta_se[2]))
+
+    kernel_se = lambda A, B: se_kernel(A, B, length_scale=ell_se, signal_var=sf2_se)
+    mu_se, latent_var_se = gp_predict(
+        t_train, y_train_centered, t_test, kernel_se, noise_var_se
+    )
+    scores_se = predictive_scores(
+        y_test_centered, mu_se, latent_var_se + noise_var_se
+    )
+
+    se_result = {
+        **scores_se,
+        "lml": lml_se,
+        "theta": theta_se,
+        "mean": mu_se + y_mean,
+    }
+
+    # 2. Composite seasonal model
+    theta0_comp = np.log([10.0, 20.0, 2.0, 30.0, 1.0, 1.0, 0.5, 1.0, 0.01, 0.3])
+    theta_comp, lml_comp = maximize_lml(
+        theta0_comp, t_train, y_train_centered, seasonal_kernel_and_grads
+    )
+
+    spec_comp = seasonal_spec(theta_comp[:-1])
+    noise_var_comp = float(np.exp(2.0 * theta_comp[-1]))
+
+    kernel_comp = lambda A, B: kernel_from_spec(spec_comp, A, B)
+    mu_comp, latent_var_comp = gp_predict(
+        t_train, y_train_centered, t_test, kernel_comp, noise_var_comp
+    )
+    scores_comp = predictive_scores(
+        y_test_centered, mu_comp, latent_var_comp + noise_var_comp
+    )
+
+    comp_result = {
+        **scores_comp,
+        "lml": lml_comp,
+        "theta": theta_comp,
+        "mean": mu_comp + y_mean,
+    }
+
+    return {"se": se_result, "composite": comp_result}
+
